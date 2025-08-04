@@ -20,6 +20,14 @@ async def startup():
         "stabilityai/stable-diffusion-xl-base-1.0",
         torch_dtype=torch.float16
     ).to("cuda" if torch.cuda.is_available() else "cpu")
+    
+    # Try to enable xformers if available, but don't fail if not
+    try:
+        pipe.enable_xformers_memory_efficient_attention()
+        print("Xformers enabled")
+    except Exception as e:
+        print(f"Xformers not available: {e}")
+    
     print("Ready!")
 
 @app.get("/")
