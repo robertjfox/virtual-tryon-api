@@ -1,9 +1,10 @@
-# Use NVIDIA's PyTorch base image with CUDA support
-FROM nvidia/cuda:11.8-runtime-ubuntu22.04
+# Use NVIDIA CUDA base image for GPU support
+FROM nvidia/cuda:11.8-devel-ubuntu22.04
 
 # Set environment variables
-ENV PYTHONUNBUFFERED=1
 ENV DEBIAN_FRONTEND=noninteractive
+ENV PYTHONUNBUFFERED=1
+ENV CUDA_HOME=/usr/local/cuda
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
@@ -13,35 +14,46 @@ RUN apt-get update && apt-get install -y \
     git \
     wget \
     curl \
+    libgl1-mesa-glx \
+    libglib2.0-0 \
+    libsm6 \
+    libxext6 \
+    libxrender-dev \
+    libgomp1 \
+    libgcc-s1 \
+    && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
 # Set working directory
 WORKDIR /app
 
-# Copy requirements and install Python dependencies
-COPY minimal_requirements.txt .
-RUN pip3 install --no-cache-dir -r minimal_requirements.txt
+# Copy requirements first for better caching
+COPY docker-requirements.txt .
 
-# Install additional dependencies for better GPU performance
-RUN pip3 install --no-cache-dir \
-    xformers \
-    accelerate
+# Install Python dependencies
+RUN pip3 install --no-cache-dir -r docker-requirements.txt
 
-# Copy application files
-COPY minimal_app.py .
-COPY user_photo_male.png .
+# Copy the OOTDiffusion repository
+COPY OOTDiffusion/ ./OOTDiffusion/
 
-# Create a startup script for Runpod
-RUN echo '#!/bin/bash\n\
-echo "Starting Virtual Try-On API..."\n\
-python3 minimal_app.py' > /app/start.sh && chmod +x /app/start.sh
+# Copy utility scripts
+COPY docker_setup.py .
+COPY api_server.py .
+COPY verify_setup.py .
 
-# Expose port
+# Create directories for models and outputs
+RUN mkdir -p /app/outputs && \
+    mkdir -p /app/OOTDiffusion/checkpoints
+
+# Download models during build (optional - can be done at runtime)
+# RUN python3 docker_setup.py --download-models
+
+# Expose port for API server
 EXPOSE 8000
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD curl -f http://localhost:8000/ || exit 1
+    CMD curl -f http://localhost:8000/health || exit 1
 
-# Start the application
-CMD ["/app/start.sh"] 
+# Default command
+CMD ["python3", "api_server.py"] 
